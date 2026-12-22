@@ -2,25 +2,42 @@ import { WebSocketServer } from 'ws';
 import { parseCookies, SESSION_COOKIE } from './auth.js';
 
 /**
- * Realtime hub: each authenticated user can hold several sockets (one per tab
- * or device). Events are JSON objects with a `type` field.
+ * Realtime hub: each authenticated user can hold several connections (one per
+ * tab or device), either over a WebSocket or a Server-Sent Events stream.
+ * Some hosting proxies do not forward WebSocket upgrades, so SSE is a
+ * first-class fallback transport for server -> client pushes. Events are JSON
+ * objects with a `type` field.
  */
 export function createRealtime({ server, db, store, nowIso }) {
   const wss = new WebSocketServer({ noServer: true });
   const sockets = new Map(); // userId -> Set<ws>
+  const streams = new Map(); // userId -> Set<res> (SSE)
   let closed = false;
 
   function isOnline(userId) {
-    const set = sockets.get(userId);
-    return !!set && set.size > 0;
+    const wsSet = sockets.get(userId);
+    if (wsSet && wsSet.size > 0) return true;
+    const sseSet = streams.get(userId);
+    return !!sseSet && sseSet.size > 0;
   }
 
   function sendTo(userId, payload) {
-    const set = sockets.get(userId);
-    if (!set) return;
     const data = JSON.stringify(payload);
-    for (const ws of set) {
-      if (ws.readyState === 1) ws.send(data);
+    const set = sockets.get(userId);
+    if (set) {
+      for (const ws of set) {
+        if (ws.readyState === 1) ws.send(data);
+      }
+    }
+    const sseSet = streams.get(userId);
+    if (sseSet) {
+      for (const res of sseSet) {
+        try {
+          res.write(`data: ${data}\n\n`);
+        } catch {
+          // Stream is going away; cleanup runs from its close handlers.
+        }
+      }
     }
   }
 
@@ -34,11 +51,56 @@ export function createRealtime({ server, db, store, nowIso }) {
     }
   }
 
+  /**
+   * Register a Server-Sent Events response for a signed-in user. Sets the SSE
+   * headers, confirms readiness, then pushes hub events as `data:` frames.
+   */
+  function addStream(userId, req, res) {
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+
+    const firstConnection = !isOnline(userId);
+    if (!streams.has(userId)) streams.set(userId, new Set());
+    const set = streams.get(userId);
+    set.add(res);
+
+    res.write('retry: 2000\n\n');
+    res.write(`data: ${JSON.stringify({ type: 'ready', userId })}\n\n`);
+    if (firstConnection) broadcastPresence(userId, true);
+
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        /* ignore */
+      }
+    }, 25000);
+    heartbeat.unref?.();
+
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      clearInterval(heartbeat);
+      const current = streams.get(userId);
+      if (!current) return;
+      current.delete(res);
+      if (current.size === 0) streams.delete(userId);
+      if (!closed && !isOnline(userId)) broadcastPresence(userId, false);
+    };
+    req.on('close', cleanup);
+    res.on('close', cleanup);
+  }
+
   function createWsHandler() {
     return (ws, userId) => {
       if (!sockets.has(userId)) sockets.set(userId, new Set());
       const set = sockets.get(userId);
-      const firstConnection = set.size === 0;
+      const firstConnection = !isOnline(userId);
       set.add(ws);
 
       ws.send(JSON.stringify({ type: 'ready', userId }));
@@ -68,10 +130,8 @@ export function createRealtime({ server, db, store, nowIso }) {
         const current = sockets.get(userId);
         if (!current) return;
         current.delete(ws);
-        if (current.size === 0) {
-          sockets.delete(userId);
-          broadcastPresence(userId, false);
-        }
+        if (current.size === 0) sockets.delete(userId);
+        if (!isOnline(userId)) broadcastPresence(userId, false);
       });
       ws.on('error', () => {});
     };
@@ -110,10 +170,20 @@ export function createRealtime({ server, db, store, nowIso }) {
       }
     }
     sockets.clear();
+    for (const set of streams.values()) {
+      for (const res of set) {
+        try {
+          res.end();
+        } catch {
+          // already gone
+        }
+      }
+    }
+    streams.clear();
     wss.close();
   }
 
   attach();
 
-  return { isOnline, sendTo, friendIdsOf, sockets, close };
+  return { isOnline, sendTo, friendIdsOf, addStream, sockets, streams, close };
 }

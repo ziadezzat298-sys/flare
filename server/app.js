@@ -390,10 +390,13 @@ export async function createApp({ dbPath, distDir }) {
       message: recipientView,
       peer: publicUser(sender, true),
     });
-    for (const ws of realtime.sockets.get(sender.id) || []) {
-      // Sender gets the message too, for multi-device sync.
-      if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'message:new', message: senderView, peer: publicUser(recipient, realtime.isOnline(recipient.id)), self: true }));
-    }
+    // Sender gets the message too, for multi-device sync (WebSocket and SSE tabs).
+    realtime.sendTo(sender.id, {
+      type: 'message:new',
+      message: senderView,
+      peer: publicUser(recipient, realtime.isOnline(recipient.id)),
+      self: true,
+    });
 
     const streakSender = store.getStreakView(pair, sender.id, recipient.id);
     const streakRecipient = store.getStreakView(pair, recipient.id, sender.id);
@@ -470,6 +473,21 @@ export async function createApp({ dbPath, distDir }) {
 
   api.post('/streaks/events/seen-all', requireAuth, (req, res) => {
     store.markEventsSeen(req.user.id);
+    res.json({ ok: true });
+  });
+
+  // ---------- realtime transports ----------
+  // Server-Sent Events fallback for proxies that do not forward WebSocket upgrades.
+  api.get('/events', requireAuth, (req, res) => {
+    realtime.addStream(req.user.id, req, res);
+  });
+
+  // Typing indicator relay used by clients connected over SSE.
+  api.post('/typing', requireAuth, (req, res) => {
+    const target = Number(req.body?.to);
+    if (Number.isInteger(target) && store.areFriends(req.user.id, target)) {
+      realtime.sendTo(target, { type: 'typing', from: req.user.id });
+    }
     res.json({ ok: true });
   });
 

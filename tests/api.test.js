@@ -74,6 +74,62 @@ function openSocket(cookie) {
   return { ws, events, waitFor };
 }
 
+function openSse(cookie) {
+  const controller = new AbortController();
+  const events = [];
+
+  const ready = fetch(`${base}/api/events`, {
+    headers: { Cookie: cookie },
+    signal: controller.signal,
+  }).then(async (res) => {
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') || '', /text\/event-stream/);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    (async () => {
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let cut;
+          while ((cut = buffer.indexOf('\n\n')) >= 0) {
+            const frame = buffer.slice(0, cut);
+            buffer = buffer.slice(cut + 2);
+            for (const line of frame.split('\n')) {
+              const trimmed = line.trim();
+              if (!trimmed.startsWith('data:')) continue;
+              try {
+                events.push(JSON.parse(trimmed.slice(5).trim()));
+              } catch {
+                /* ignore malformed frame */
+              }
+            }
+          }
+        }
+      } catch {
+        /* aborted */
+      }
+    })();
+    return res;
+  });
+
+  async function next(predicate = () => true, timeoutMs = 4000) {
+    const started = Date.now();
+    for (;;) {
+      const idx = events.findIndex(predicate);
+      if (idx >= 0) return events.splice(idx, 1)[0];
+      if (Date.now() - started > timeoutMs) {
+        throw new Error(`timeout waiting for SSE event; saw ${JSON.stringify(events.map((e) => e.type))}`);
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  }
+
+  return { ready, next, close: () => controller.abort() };
+}
+
 test('API + realtime end-to-end', async (t) => {
   setDay('2026-03-01');
   const built = await createApp({ dbPath, distDir: path.join(tmpDir, 'dist') });
@@ -231,6 +287,43 @@ test('API + realtime end-to-end', async (t) => {
     await call('POST', '/api/streaks/events/seen-all', { cookie: alice.cookie });
     const afterSeen = await call('GET', '/api/streaks', { cookie: alice.cookie });
     assert.equal(afterSeen.json.events.length, 0);
+  });
+
+  await t.test('real-time events stream over SSE for proxies without WebSocket upgrades', async () => {
+    const dave = await register('dave', 'flame-pass-456');
+    const erin = await register('erin', 'flame-pass-456');
+
+    const unauthed = await fetch(`${base}/api/events`);
+    assert.equal(unauthed.status, 401, 'SSE requires a session');
+
+    const req = await call('POST', '/api/friends/requests', { cookie: dave.cookie, body: { username: 'erin' } });
+    assert.equal(req.status, 201);
+    const erinFriends = await call('GET', '/api/friends', { cookie: erin.cookie });
+    const accept = await call('POST', `/api/friends/requests/${erinFriends.json.requests.incoming[0].id}/accept`, { cookie: erin.cookie });
+    assert.equal(accept.status, 200);
+
+    const erinStream = openSse(erin.cookie);
+    const daveStream = openSse(dave.cookie);
+    await Promise.all([erinStream.ready, daveStream.ready]);
+    const ready = await erinStream.next((e) => e.type === 'ready');
+    assert.equal(ready.userId, erin.user.id);
+
+    const sent = await call('POST', '/api/messages/erin', { cookie: dave.cookie, body: { body: 'sse hello' } });
+    assert.equal(sent.status, 201);
+
+    const delivered = await erinStream.next((e) => e.type === 'message:new');
+    assert.equal(delivered.message.body, 'sse hello');
+    assert.equal(delivered.peer.username, 'dave');
+    const streakEvent = await erinStream.next((e) => e.type === 'streak:update');
+    assert.equal(streakEvent.streak.current, 1);
+
+    const typingRes = await call('POST', '/api/typing', { cookie: erin.cookie, body: { to: dave.user.id } });
+    assert.equal(typingRes.status, 200);
+    const typing = await daveStream.next((e) => e.type === 'typing');
+    assert.equal(typing.from, erin.user.id);
+
+    erinStream.close();
+    daveStream.close();
   });
 
   await t.test('data survives a server restart', async () => {

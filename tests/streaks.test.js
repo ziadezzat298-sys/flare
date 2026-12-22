@@ -72,3 +72,28 @@ test('nextMilestone walks through the progression to 500', () => {
   assert.equal(nextMilestone(365), 450);
   assert.equal(nextMilestone(500), null);
 });
+
+test('client milestone payload accepts live event objects and plain numbers', () => {
+  // Live realtime events carry the full milestone record; the celebration must
+  // get a numeric day value plus client-side info.
+  const fromEvent = milestonePayload({
+    id: 4,
+    pairKey: '1:2',
+    value: 1,
+    day: '2026-01-01',
+    info: { name: 'First Spark', emoji: '✨' },
+  });
+  assert.equal(fromEvent.value, 1);
+  assert.equal(typeof fromEvent.value, 'number');
+  assert.equal(fromEvent.info.name, 'First Spark');
+  assert.equal(fromEvent.info.emoji, '✨');
+  assert.ok(fromEvent.info.blurb, 'celebration card keeps a blurb');
+
+  const fromNumber = milestonePayload(50);
+  assert.equal(fromNumber.value, 50);
+  assert.equal(fromNumber.info.name, 'Blaze');
+
+  const fromString = milestonePayload('100');
+  assert.equal(fromString.value, 100);
+  assert.equal(fromString.info.name, 'Century Flame');
+});

@@ -8,6 +8,7 @@ import { parseCookies, SESSION_COOKIE } from './auth.js';
 export function createRealtime({ server, db, store, nowIso }) {
   const wss = new WebSocketServer({ noServer: true });
   const sockets = new Map(); // userId -> Set<ws>
+  let closed = false;
 
   function isOnline(userId) {
     const set = sockets.get(userId);
@@ -63,6 +64,7 @@ export function createRealtime({ server, db, store, nowIso }) {
       });
 
       ws.on('close', () => {
+        if (closed) return;
         const current = sockets.get(userId);
         if (!current) return;
         current.delete(ws);
@@ -96,7 +98,22 @@ export function createRealtime({ server, db, store, nowIso }) {
     });
   }
 
+  function close() {
+    closed = true;
+    for (const set of sockets.values()) {
+      for (const ws of set) {
+        try {
+          ws.terminate();
+        } catch {
+          // already gone
+        }
+      }
+    }
+    sockets.clear();
+    wss.close();
+  }
+
   attach();
 
-  return { isOnline, sendTo, friendIdsOf, sockets };
+  return { isOnline, sendTo, friendIdsOf, sockets, close };
 }

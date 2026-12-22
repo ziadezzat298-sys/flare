@@ -507,5 +507,5 @@ export async function createApp({ dbPath, distDir }) {
 
   server.on('request', app);
 
-  return { app, server, db, store, realtime, close: () => { server.close(); db.close(); } };
+  return {\n    app,\n    server,\n    db,\n    store,\n    realtime,\n    close: () => {\n      realtime.close();\n      server.closeAllConnections?.();\n      server.close();\n      db.close();\n    },\n  };
 }

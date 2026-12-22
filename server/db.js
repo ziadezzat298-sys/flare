@@ -101,9 +101,12 @@ export async function openDatabase(filePath) {
   db.exec(SCHEMA);
 
   let dirty = false;
+  let inTx = false;
 
   const persist = () => {
-    if (!dirty) return;
+    // sql.js cannot export while a write transaction is open; the tx() helper
+    // flushes as soon as the transaction commits or rolls back.
+    if (!dirty || inTx) return;
     const data = db.export();
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     const tmp = `${filePath}.tmp`;
@@ -137,7 +140,6 @@ export async function openDatabase(filePath) {
     return { changes, lastInsertRowid: row ? Number(row.id) : null };
   };
 
-  let inTx = false;
   const tx = (fn) => {
     if (inTx) return fn();
     inTx = true;

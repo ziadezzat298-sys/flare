@@ -131,7 +131,7 @@ test('API + realtime end-to-end', async (t) => {
     // carol -> alice, rejected
     await call('POST', '/api/friends/requests', { cookie: carol.cookie, body: { username: 'alice' } });
     const aliceReq = await call('GET', '/api/friends', { cookie: alice.cookie });
-    const cReq = aliceReq.json.requests.incoming.find((r) => r.username === 'carol');
+    const cReq = aliceReq.json.requests.incoming.find((r) => r.user.username === 'carol');
     assert.ok(cReq, 'carol request visible');
     const rejected = await call('POST', `/api/friends/requests/${cReq.id}/reject`, { cookie: alice.cookie });
     assert.equal(rejected.json.status, 'rejected');
@@ -175,7 +175,7 @@ test('API + realtime end-to-end', async (t) => {
 
   await t.test('unread counts, read receipts, persisted history', async () => {
     const convs = await call('GET', '/api/conversations', { cookie: alice.cookie });
-    const withBob = convs.json.conversations.find((c) => c.friend.username === 'bob');
+    const withBob = convs.json.conversations.find((c) => c.username === 'bob');
     assert.ok(withBob);
     assert.equal(withBob.unread, 1);
     assert.equal(withBob.streak.current, 1);
@@ -184,7 +184,7 @@ test('API + realtime end-to-end', async (t) => {
     const read = await call('POST', '/api/messages/bob/read', { cookie: alice.cookie });
     assert.equal(read.json.marked, 1);
     const convs2 = await call('GET', '/api/conversations', { cookie: alice.cookie });
-    assert.equal(convs2.json.conversations.find((c) => c.friend.username === 'bob').unread, 0);
+    assert.equal(convs2.json.conversations.find((c) => c.username === 'bob').unread, 0);
 
     const history = await call('GET', '/api/messages/bob', { cookie: alice.cookie });
     assert.equal(history.json.messages.length, 2);
@@ -225,8 +225,9 @@ test('API + realtime end-to-end', async (t) => {
     const collection = await call('GET', '/api/streaks', { cookie: alice.cookie });
     assert.equal(collection.status, 200);
     assert.equal(collection.json.streaks.length, 1);
-    assert.equal(collection.json.streaks[0].current, 1);
-    assert.equal(collection.json.events.length, 1, 'one unseen milestone event (First Spark)');
+    assert.equal(collection.json.streaks[0].streak.current, 1);
+    assert.equal(collection.json.streaks[0].friend.username, 'bob');
+    assert.equal(collection.json.events.length, 2, 'unseen First Spark events from day 1 and the restart');
     await call('POST', '/api/streaks/events/seen-all', { cookie: alice.cookie });
     const afterSeen = await call('GET', '/api/streaks', { cookie: alice.cookie });
     assert.equal(afterSeen.json.events.length, 0);

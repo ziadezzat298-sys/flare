@@ -79,7 +79,7 @@ test('API + realtime end-to-end', async (t) => {
   const built = await createApp({ dbPath, distDir: path.join(tmpDir, 'dist') });
   server = built.server;
   close = built.close;
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise((resolve) => server.listen(0, '0.0.0.0', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
 
   const alice = await register('alice');
@@ -240,7 +240,7 @@ test('API + realtime end-to-end', async (t) => {
     const rebuilt = await createApp({ dbPath, distDir: path.join(tmpDir, 'dist') });
     server = rebuilt.server;
     close = rebuilt.close;
-    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    await new Promise((resolve) => server.listen(0, '0.0.0.0', resolve));
     base = `http://127.0.0.1:${server.address().port}`;
 
     const login = await call('POST', '/api/auth/login', { body: { username: 'alice', password: 'flame-pass-123' } });

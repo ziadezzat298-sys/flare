@@ -112,7 +112,6 @@ export async function createApp({ dbPath, distDir }) {
       res.status(401).json({ error: 'You need to sign in to continue.' });
       return;
     }
-    if (!authLimiter.key) next();
     next();
   };
 
@@ -507,16 +506,6 @@ export async function createApp({ dbPath, distDir }) {
   });
 
   server.on('request', app);
-  realtime.sockets; // keep reference for app-level handlers
-
-  // Re-expose the realtime hub on the express app for route closures above.
-  server.removeAllListeners('request');
-  server.on('request', app);
 
   return { app, server, db, store, realtime, close: () => { server.close(); db.close(); } };
-}
-
-// Attach express as the http request listener (createServer() has none yet).
-export function attachApp(server, app) {
-  server.on('request', app);
 }

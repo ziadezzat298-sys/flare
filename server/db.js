@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS users (
   display_name TEXT NOT NULL,
   bio TEXT NOT NULL DEFAULT '',
   avatar_emoji TEXT NOT NULL DEFAULT '🦊',
-  avatar_color TEXT NOT NULL DEFAULT 'amber',
+  avatar_color TEXT NOT NULL DEFAULT '#ff8a3d',
   created_at TEXT NOT NULL
 );
 

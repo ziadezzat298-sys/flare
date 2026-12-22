@@ -72,6 +72,18 @@ export function milestoneInfo(value) {
   return MILESTONE_INFO[value] || { name: `${value} days`, emoji: '🔥', blurb: 'Another milestone reached.' };
 }
 
+/**
+ * Normalize a milestone reference into `{ value: number, info }`.
+ * Live realtime events send the whole milestone record ({ id, value, info, ... })
+ * while other call sites pass the day number directly; both shapes are accepted.
+ */
+export function milestonePayload(milestone) {
+  const raw = milestone && typeof milestone === 'object' ? milestone : { value: milestone };
+  const value = Number(raw.value) || 0;
+  const base = milestoneInfo(value);
+  return { value, info: raw.info ? { ...base, ...raw.info } : base };
+}
+
 export function milestoneClass(value) {
   if (value >= 500) return 'milestone-500';
   if (value >= 365) return 'milestone-365';

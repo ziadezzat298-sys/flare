@@ -10,7 +10,7 @@ import Streaks from './pages/Streaks.jsx';
 import Profile, { UserProfile } from './pages/Profile.jsx';
 import Settings from './pages/Settings.jsx';
 import { MilestoneCelebration, Spinner, ToastStack } from './components/ui.jsx';
-import { milestoneInfo } from './lib/streaks.js';
+import { milestonePayload } from './lib/streaks.js';
 
 const TABS = [
   { id: 'chats', label: 'Chats', icon: '💬' },
@@ -88,7 +88,7 @@ export default function App() {
     if (showPending && data.events?.length) {
       for (const ev of data.events) {
         api(`/streaks/events/${ev.id}/seen`, { method: 'POST' }).catch(() => {});
-        enqueueCelebration({ value: ev.value, info: ev.info, peer: ev.peer });
+        enqueueCelebration({ ...milestonePayload(ev.value), peer: ev.peer });
       }
     }
     return data;
@@ -102,7 +102,7 @@ export default function App() {
     if (showPending && streaksData.events?.length) {
       for (const ev of streaksData.events) {
         api(`/streaks/events/${ev.id}/seen`, { method: 'POST' }).catch(() => {});
-        enqueueCelebration({ value: ev.value, info: ev.info, peer: ev.peer });
+        enqueueCelebration({ ...milestonePayload(ev.value), peer: ev.peer });
       }
     }
   }, [enqueueCelebration]);
@@ -204,9 +204,9 @@ export default function App() {
 
     offs.push(
       bus.on('streak:milestone', ({ peer, milestone }) => {
-        const info = milestoneInfo(milestone);
-        enqueueCelebration({ value: milestone, info, peer });
-        toast(`${milestone}-day milestone: ${info.name}!`, 'streak', info.emoji);
+        const { value, info } = milestonePayload(milestone);
+        enqueueCelebration({ value, info, peer });
+        toast(`${value}-day milestone: ${info.name}!`, 'streak', info.emoji);
       }),
     );
 

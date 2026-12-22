@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyActivity, effectiveStreak, nextMilestone, MILESTONES, emptyStreakRow } from '../server/streaks.js';
+import { milestonePayload } from '../client/src/lib/streaks.js';
 
 function row0() {
   return emptyStreakRow();

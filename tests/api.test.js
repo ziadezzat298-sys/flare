@@ -314,8 +314,14 @@ test('API + realtime end-to-end', async (t) => {
     const delivered = await erinStream.next((e) => e.type === 'message:new');
     assert.equal(delivered.message.body, 'sse hello');
     assert.equal(delivered.peer.username, 'dave');
-    const streakEvent = await erinStream.next((e) => e.type === 'streak:update');
-    assert.equal(streakEvent.streak.current, 1);
+    const firstUpdate = await erinStream.next((e) => e.type === 'streak:update');
+    assert.equal(firstUpdate.streak.current, 0, 'streak waits until both friends have messaged today');
+    assert.equal(firstUpdate.counted, false);
+
+    const reply = await call('POST', '/api/messages/dave', { cookie: erin.cookie, body: { body: 'sse reply' } });
+    assert.equal(reply.status, 201);
+    const lit = await daveStream.next((e) => e.type === 'streak:update' && e.streak.current === 1);
+    assert.equal(lit.counted, true, 'both friends messaged, so the streak lights up');
 
     const typingRes = await call('POST', '/api/typing', { cookie: erin.cookie, body: { to: dave.user.id } });
     assert.equal(typingRes.status, 200);

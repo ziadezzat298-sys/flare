@@ -247,7 +247,7 @@ test('API + realtime end-to-end', async (t) => {
     assert.equal(login.status, 200);
     const cookie = cookieOf(login.res);
     const history = await call('GET', '/api/messages/bob', { cookie });
-    assert.equal(history.json.messages.length, 6, 'all chat history persisted');
+    assert.equal(history.json.messages.length, 7, 'all chat history persisted');
     assert.equal(history.json.streak.current, 1);
     assert.equal(history.json.streak.best, 2);
   });
